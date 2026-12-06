@@ -1,0 +1,11 @@
+# Core dependencies for Fulgur Python Sidecar (engine.exe)
+pydantic>=2.10.0
+openai>=1.50.0
+requests>=2.32.0
+Pillow>=11.0.0
+openpyxl>=3.1.5
+pypdf>=5.0.0
+python-docx>=1.1.2
+python-pptx>=1.0.2
+pyinstaller>=6.10.0
+pytest>=8.3.0

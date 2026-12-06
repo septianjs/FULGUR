@@ -1,0 +1,15 @@
+PERSETUJUAN IZIN INSTALASI FULGUR (PERMISSION CONSENT)
+=====================================================
+
+Dengan mengunduh dan menginstal Fulgur di perangkat Windows Anda, aplikasi meminta izin sekali di awal sebagai berikut:
+
+1. Akses Berkas & Folder Pengguna (Broad File System Access)
+   - Fulgur dapat mencari, membaca isi dokumen (PDF/DOCX/XLSX/teks), mengganti nama berkas, dan mengonversi format berkas secara lokal di folder pengguna Anda (Desktop, Documents, Downloads, Pictures, Videos, Music, dan drive lokal) tanpa perlu meminta izin folder berulang saat digunakan.
+   - Direktori sistem inti Windows tetap dilindungi.
+   - Kebijakan Anti-Delete & No-Content-Edit: Fulgur TIDAK memiliki fungsi untuk menghapus berkas dan tidak mengubah isi dokumen asli Anda.
+
+2. Akses Jaringan & Pengiriman Berkas
+   - Fulgur mengakses jaringan lokal/internet untuk layanan AI pilihan Anda serta membuka WhatsApp Desktop saat Anda meminta pengiriman berkas.
+   - Setiap pengiriman berkas ke WhatsApp Desktop tetap memerlukan persetujuan konfirmasi Anda di dalam chat sebelum dijalankan.
+
+Klik "I Agree" / Setuju untuk memberikan izin instalasi di atas dan melanjutkan pemasangan Fulgur.

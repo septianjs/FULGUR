@@ -1,0 +1,39 @@
+# Dependencies & Frontend build
+node_modules/
+dist/
+
+# Tauri / Rust build & generated artifacts
+src-tauri/target/
+src-tauri/gen/
+src-tauri/binaries/*.exe
+
+# Python sidecar cache, venv & PyInstaller build
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+sidecar/.venv/
+sidecar/build/
+sidecar/dist/
+sidecar/*.spec
+
+# MSIX packaging artifacts
+msix/dist-stage/
+msix/*.msix
+
+# Secrets, certificates & local env
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Temporary patches, logs, OS & IDE files
+*.patch
+*.log
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
