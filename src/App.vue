@@ -50,7 +50,10 @@
         v-model="commandInput"
         :loading="loading"
         :is-dragging="isDragging"
-        @submit="handleSendCommand"
+        :listening="isListening"
+        :speaking="isSpeaking"
+        @submit="handleSendCommand({ fromVoice: false })"
+        @toggle-voice="handleToggleVoice"
         @drag-down="onHandlePointerDown($event)"
         @drag-move="onHandlePointerMove($event)"
         @drag-end="onHandleLostCapture"
@@ -85,6 +88,7 @@ import {
   syncTauriWindowExpanded,
 } from './composables/useFulgurBridge';
 import { useWindowDrag } from './composables/useWindowDrag';
+import { useVoiceAssistant } from './composables/useVoiceAssistant';
 
 const inTauri = isTauriRuntime();
 const widgetRef = ref(null);
@@ -98,6 +102,7 @@ const loading = ref(false);
 const busyApprovalId = ref('');
 const statusMessage = ref('');
 const messages = ref([]);
+const voiceApprovalIds = new Set();
 
 let collapseWindowTimer = 0;
 
@@ -114,6 +119,36 @@ function announce(text) {
   nextTick(() => {
     statusMessage.value = text;
   });
+}
+
+const {
+  isListening,
+  isSpeaking,
+  toggleVoice,
+  speak,
+  stopSpeaking,
+} = useVoiceAssistant({
+  onTranscript(text) {
+    commandInput.value = text;
+  },
+  onFinalTranscript(text) {
+    commandInput.value = text;
+    handleSendCommand({ fromVoice: true });
+  },
+  async onError(errMsg) {
+    await setExpanded(true);
+    messages.value.push({
+      id: nextMessageId(),
+      role: 'assistant',
+      content: errMsg,
+    });
+    announce(errMsg);
+  },
+});
+
+function handleToggleVoice() {
+  if (loading.value) return;
+  toggleVoice();
 }
 
 const {
@@ -205,9 +240,13 @@ async function runQuickPrompt(text) {
   await handleSendCommand();
 }
 
-async function handleSendCommand() {
+async function handleSendCommand({ fromVoice = false } = {}) {
   const text = commandInput.value.trim();
   if (!text || loading.value) return;
+
+  if (!fromVoice) {
+    stopSpeaking();
+  }
 
   await setExpanded(true);
 
@@ -227,21 +266,38 @@ async function handleSendCommand() {
 
   try {
     const res = await apiClient.sendChat(text, historySnapshot);
+    const replyText = res.reply || 'Perintah selesai diproses.';
+    const approvals = res.pending_approvals || [];
+    if (fromVoice) {
+      for (const item of approvals) {
+        if (item?.approval_id) {
+          voiceApprovalIds.add(item.approval_id);
+        }
+      }
+    }
+
     messages.value.push({
       id: nextMessageId(),
       role: 'assistant',
-      content: res.reply || 'Perintah selesai diproses.',
+      content: replyText,
       toolResults: res.tool_results || [],
-      approvals: res.pending_approvals || [],
+      approvals,
     });
     announce('Fulgur telah membalas.');
+    if (fromVoice) {
+      speak(replyText);
+    }
   } catch (err) {
+    const fallbackErr =
+      'Sidecar Python Fulgur belum merespons. Jalankan `npm run sidecar` (mode dev) atau periksa konfigurasi sidecar.';
     messages.value.push({
       id: nextMessageId(),
       role: 'assistant',
-      content:
-        'Sidecar Python Fulgur belum merespons. Jalankan `npm run sidecar` (mode dev) atau periksa konfigurasi sidecar.',
+      content: fallbackErr,
     });
+    if (fromVoice) {
+      speak(fallbackErr);
+    }
     console.error('[FulgurChat] Error:', err);
   } finally {
     loading.value = false;
@@ -292,6 +348,10 @@ async function handleApproveDispatch(approvalId) {
         content: note,
       });
       announce('Pengiriman berkas berhasil diproses.');
+      if (voiceApprovalIds.has(approvalId)) {
+        voiceApprovalIds.delete(approvalId);
+        speak(note);
+      }
     } else {
       record.error = res.error || 'Pengiriman gagal.';
     }
