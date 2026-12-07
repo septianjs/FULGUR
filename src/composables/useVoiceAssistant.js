@@ -30,6 +30,20 @@ export function useVoiceAssistant({ onTranscript, onFinalTranscript, onError } =
   let recognition = null;
   let finalBuffer = '';
   let lastInterim = '';
+  let shouldKeepListening = false;
+  let initialGraceTimer = 0;
+  let silenceTimer = 0;
+
+  function clearTimers() {
+    if (initialGraceTimer) {
+      clearTimeout(initialGraceTimer);
+      initialGraceTimer = 0;
+    }
+    if (silenceTimer) {
+      clearTimeout(silenceTimer);
+      silenceTimer = 0;
+    }
+  }
 
   function stopSpeaking() {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -79,6 +93,8 @@ export function useVoiceAssistant({ onTranscript, onFinalTranscript, onError } =
   }
 
   function stopListening() {
+    shouldKeepListening = false;
+    clearTimers();
     if (!recognition) {
       isListening.value = false;
       return;
@@ -108,16 +124,44 @@ export function useVoiceAssistant({ onTranscript, onFinalTranscript, onError } =
       return true;
     }
 
+    clearTimers();
     finalBuffer = '';
     lastInterim = '';
+    shouldKeepListening = true;
+
     recognition = new SpeechRec();
     recognition.lang = 'id-ID';
     recognition.interimResults = true;
-    recognition.continuous = false;
+    recognition.continuous = true;
     recognition.maxAlternatives = 1;
+
+    const resetInitialGrace = () => {
+      if (initialGraceTimer) clearTimeout(initialGraceTimer);
+      // Beri waktu tunggu 8 detik agar pengguna sempat mulai berbicara
+      initialGraceTimer = window.setTimeout(() => {
+        if (!finalBuffer && !lastInterim) {
+          stopListening();
+        }
+      }, 8000);
+    };
+
+    const scheduleSilenceSubmit = () => {
+      if (initialGraceTimer) {
+        clearTimeout(initialGraceTimer);
+        initialGraceTimer = 0;
+      }
+      if (silenceTimer) clearTimeout(silenceTimer);
+      // Tunggu 2.2 detik jeda diam setelah kata terakhir sebelum mengirim perintah
+      silenceTimer = window.setTimeout(() => {
+        stopListening();
+      }, 2200);
+    };
 
     recognition.onstart = () => {
       isListening.value = true;
+      if (!finalBuffer && !lastInterim && !initialGraceTimer) {
+        resetInitialGrace();
+      }
     };
 
     recognition.onresult = (event) => {
@@ -135,15 +179,24 @@ export function useVoiceAssistant({ onTranscript, onFinalTranscript, onError } =
       const combined = [finalBuffer, interim].filter(Boolean).join(' ').trim();
       if (combined) {
         onTranscript?.(combined);
+        scheduleSilenceSubmit();
       }
     };
 
     recognition.onerror = (event) => {
-      isListening.value = false;
       const errCode = event?.error || 'unknown';
-      if (errCode === 'aborted' || errCode === 'no-speech') {
+      if (errCode === 'no-speech' && shouldKeepListening) {
         return;
       }
+      if (errCode === 'aborted') {
+        shouldKeepListening = false;
+        clearTimers();
+        isListening.value = false;
+        return;
+      }
+      shouldKeepListening = false;
+      clearTimers();
+      isListening.value = false;
       if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
         onError?.('Izin mikrofon ditolak. Aktifkan akses mikrofon untuk menggunakan fitur suara.');
       } else {
@@ -152,8 +205,24 @@ export function useVoiceAssistant({ onTranscript, onFinalTranscript, onError } =
     };
 
     recognition.onend = () => {
+      if (shouldKeepListening) {
+        // Browser mengakhiri sesi terlalu cepat (misal sebelum user sempat bicara); lanjutkan otomatis
+        window.setTimeout(() => {
+          if (!shouldKeepListening || !recognition) return;
+          try {
+            recognition.start();
+          } catch {
+            shouldKeepListening = false;
+            clearTimers();
+            isListening.value = false;
+          }
+        }, 80);
+        return;
+      }
+
+      clearTimers();
       isListening.value = false;
-      const committed = (finalBuffer || lastInterim).trim();
+      const committed = [finalBuffer, lastInterim].filter(Boolean).join(' ').trim();
       finalBuffer = '';
       lastInterim = '';
       if (committed) {
@@ -165,6 +234,8 @@ export function useVoiceAssistant({ onTranscript, onFinalTranscript, onError } =
       recognition.start();
       return true;
     } catch {
+      shouldKeepListening = false;
+      clearTimers();
       isListening.value = false;
       onError?.('Tidak dapat memulai perekaman suara.');
       return false;
