@@ -7,7 +7,6 @@
     @pointerdown="emit('drag-down', $event)"
     @pointermove="emit('drag-move', $event)"
     @lostpointercapture="emit('drag-end', $event)"
-    @contextmenu.prevent="emit('open-settings')"
   >
     <svg
       class="handle-svg"
@@ -68,7 +67,7 @@ const props = defineProps({
   isDragging: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['toggle-expand', 'open-settings', 'drag-down', 'drag-move', 'drag-end']);
+const emit = defineEmits(['toggle-expand', 'drag-down', 'drag-move', 'drag-end']);
 
 function onBarClick(event) {
   if (event.target.closest('button')) return;

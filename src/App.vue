@@ -21,7 +21,6 @@
           :expanded="isExpanded"
           :is-dragging="isDragging"
           @toggle-expand="toggleExpanded"
-          @open-settings="openSettings"
           @drag-down="onHandlePointerDown($event)"
           @drag-move="onHandlePointerMove($event)"
           @drag-end="onHandleLostCapture"
@@ -60,14 +59,6 @@
       />
     </main>
 
-    <!-- SETTINGS MODAL DIALOG (Akses via Ctrl+, atau klik kanan bilah atas) -->
-    <SettingsDialog
-      ref="settingsDialogRef"
-      :api-client="apiClient"
-      @saved="handleSettingsSaved"
-      @closed="handleSettingsClosed"
-    />
-
     <!-- LIVE STATUS ANNOUNCER -->
     <div class="visually-hidden" aria-live="polite" aria-atomic="true">
       {{ statusMessage }}
@@ -80,7 +71,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import TopHandleBar from './components/TopHandleBar.vue';
 import ChatTimeline from './components/ChatTimeline.vue';
 import FloatingInputPill from './components/FloatingInputPill.vue';
-import SettingsDialog from './components/SettingsDialog.vue';
 import {
   createApiClient,
   isTauriRuntime,
@@ -94,7 +84,6 @@ const inTauri = isTauriRuntime();
 const widgetRef = ref(null);
 const glassBodyRef = ref(null);
 const pillRef = ref(null);
-const settingsDialogRef = ref(null);
 
 const isExpanded = ref(false);
 const commandInput = ref('');
@@ -128,8 +117,11 @@ const {
   speak,
   stopSpeaking,
 } = useVoiceAssistant({
-  onTranscript(text) {
-    commandInput.value = text;
+  transcribeAudio(audioBase64) {
+    return apiClient.transcribeVoice(audioBase64, 'id-ID');
+  },
+  onStatus(msg) {
+    announce(msg);
   },
   onFinalTranscript(text) {
     commandInput.value = text;
@@ -215,20 +207,6 @@ async function setExpanded(nextValue) {
 function toggleExpanded() {
   if (didMoveDuringDrag()) return;
   setExpanded(!isExpanded.value);
-}
-
-async function openSettings() {
-  if (inTauri && !isExpanded.value) {
-    await syncTauriWindowExpanded(true);
-    await nextPaint();
-  }
-  settingsDialogRef.value?.openDialog();
-}
-
-async function handleSettingsClosed() {
-  if (inTauri && !isExpanded.value) {
-    await syncTauriWindowExpanded(false);
-  }
 }
 
 function nextMessageId() {
@@ -376,17 +354,10 @@ async function handleCancelDispatch(approvalId) {
   }
 }
 
-function handleSettingsSaved() {
-  announce('Pengaturan lokal Fulgur disimpan.');
-}
-
 function onGlobalKeydown(event) {
   if ((event.altKey && event.code === 'Space') || (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'f')) {
     event.preventDefault();
     setExpanded(!isExpanded.value);
-  } else if ((event.ctrlKey || event.metaKey) && event.key === ',') {
-    event.preventDefault();
-    openSettings();
   }
 }
 

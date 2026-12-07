@@ -15,7 +15,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "access_mode": "full",  # full (izin saat instalasi) | restricted (khusus allowed_folders)
     "allowed_folders": [],
     "ai": {
-        "provider": "auto",  # auto | ollama | openai_compatible
+        "provider": "openai_compatible",  # Dikunci ke NVIDIA NIM (fallback lokal tetap aktif jika offline)
         "ollama_url": "http://127.0.0.1:11434",
         "ollama_model": "llama3.1",
         "api_base_url": "https://integrate.api.nvidia.com/v1",
@@ -257,23 +257,41 @@ def get_default_user_folders() -> list[str]:
     return found
 
 
+def _load_project_model_override() -> dict[str, Any]:
+    """Baca override model opsional dari file fulgur.model.json di root proyek."""
+    project_file = Path(__file__).resolve().parents[2] / "fulgur.model.json"
+    if not project_file.exists():
+        return {}
+    try:
+        data = json.loads(project_file.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
 def load_config() -> dict[str, Any]:
     path = get_config_path()
-    if not path.exists():
-        return copy.deepcopy(DEFAULT_CONFIG)
-
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(raw, dict):
+    raw: dict[str, Any] = {}
+    if path.exists():
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                raw = loaded
+        except (OSError, json.JSONDecodeError):
             raw = {}
-    except (OSError, json.JSONDecodeError):
-        raw = {}
 
     # Abaikan konfigurasi legacy (telegram, gmail) agar tidak mencemari skema baru
     raw.pop("telegram", None)
     raw.pop("gmail", None)
 
     cfg = _deep_merge(DEFAULT_CONFIG, raw)
+    project_override = _load_project_model_override()
+    if project_override:
+        cfg = _deep_merge(cfg, project_override)
+    if not str(cfg["ai"].get("api_key") or "").strip():
+        env_key = os.environ.get("FULGUR_NVIDIA_API_KEY") or os.environ.get("NVIDIA_API_KEY") or ""
+        if env_key.strip():
+            cfg["ai"]["api_key"] = env_key.strip()
     cfg["allowed_folders"] = normalize_folders(cfg.get("allowed_folders", []))
     return cfg
 

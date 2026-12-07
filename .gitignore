@@ -25,6 +25,7 @@ msix/*.msix
 .env
 .env.*
 !.env.example
+fulgur.model.json
 *.pem
 *.key
 *.pfx

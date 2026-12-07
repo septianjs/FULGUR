@@ -19,20 +19,100 @@ function pickIndonesianVoice(synth) {
   );
 }
 
-export function useVoiceAssistant({ onTranscript, onFinalTranscript, onError } = {}) {
+function downsampleTo16k(chunks, inputSampleRate) {
+  let totalLength = 0;
+  for (const c of chunks) totalLength += c.length;
+  const merged = new Float32Array(totalLength);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.length;
+  }
+
+  const targetRate = 16000;
+  if (inputSampleRate === targetRate) {
+    return merged;
+  }
+
+  const ratio = inputSampleRate / targetRate;
+  const newLength = Math.max(1, Math.round(merged.length / ratio));
+  const result = new Float32Array(newLength);
+  for (let i = 0; i < newLength; i += 1) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(merged.length, Math.floor((i + 1) * ratio));
+    let sum = 0;
+    let count = 0;
+    for (let j = start; j < end; j += 1) {
+      sum += merged[j];
+      count += 1;
+    }
+    result[i] = count > 0 ? sum / count : merged[Math.min(start, merged.length - 1)];
+  }
+  return result;
+}
+
+function encodeWavBase64(samples, sampleRate = 16000) {
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+
+  const writeStr = (offset, str) => {
+    for (let i = 0; i < str.length; i += 1) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + samples.length * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, samples.length * 2, true);
+
+  let offset = 44;
+  for (let i = 0; i < samples.length; i += 1) {
+    const clamped = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+    offset += 2;
+  }
+
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+export function useVoiceAssistant({
+  transcribeAudio,
+  onFinalTranscript,
+  onError,
+  onStatus,
+} = {}) {
   const isListening = ref(false);
   const isSpeaking = ref(false);
   const isSupported = ref(
-    typeof window !== 'undefined' &&
-      Boolean(window.SpeechRecognition || window.webkitSpeechRecognition),
+    typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia),
   );
 
-  let recognition = null;
-  let finalBuffer = '';
-  let lastInterim = '';
-  let shouldKeepListening = false;
+  let mediaStream = null;
+  let audioContext = null;
+  let sourceNode = null;
+  let processorNode = null;
+  let silentGain = null;
+  let recordedChunks = [];
+  let hasDetectedSpeech = false;
   let initialGraceTimer = 0;
   let silenceTimer = 0;
+  let isStopping = false;
 
   function clearTimers() {
     if (initialGraceTimer) {
@@ -42,6 +122,46 @@ export function useVoiceAssistant({ onTranscript, onFinalTranscript, onError } =
     if (silenceTimer) {
       clearTimeout(silenceTimer);
       silenceTimer = 0;
+    }
+  }
+
+  function cleanupAudioGraph() {
+    clearTimers();
+    if (processorNode) {
+      processorNode.onaudioprocess = null;
+      try {
+        processorNode.disconnect();
+      } catch {
+        // ignore
+      }
+      processorNode = null;
+    }
+    if (sourceNode) {
+      try {
+        sourceNode.disconnect();
+      } catch {
+        // ignore
+      }
+      sourceNode = null;
+    }
+    if (silentGain) {
+      try {
+        silentGain.disconnect();
+      } catch {
+        // ignore
+      }
+      silentGain = null;
+    }
+    if (mediaStream) {
+      for (const track of mediaStream.getTracks()) {
+        track.stop();
+      }
+      mediaStream = null;
+    }
+    if (audioContext) {
+      const ctx = audioContext;
+      audioContext = null;
+      ctx.close().catch(() => {});
     }
   }
 
@@ -92,154 +212,135 @@ export function useVoiceAssistant({ onTranscript, onFinalTranscript, onError } =
     }
   }
 
-  function stopListening() {
-    shouldKeepListening = false;
-    clearTimers();
-    if (!recognition) {
-      isListening.value = false;
+  async function stopListening({ submit = true } = {}) {
+    if (!isListening.value || isStopping) return;
+    isStopping = true;
+    isListening.value = false;
+
+    const sampleRate = audioContext?.sampleRate || 16000;
+    const chunks = recordedChunks;
+    const spoke = hasDetectedSpeech;
+    recordedChunks = [];
+    hasDetectedSpeech = false;
+
+    cleanupAudioGraph();
+
+    if (!submit || !chunks.length || !spoke) {
+      isStopping = false;
+      if (submit && !spoke) {
+        onError?.('Tidak ada suara yang terdeteksi. Silakan klik mikrofon dan berbicara.');
+      }
       return;
     }
+
     try {
-      recognition.stop();
-    } catch {
-      isListening.value = false;
+      onStatus?.('Mengenali suara...');
+      const pcm16k = downsampleTo16k(chunks, sampleRate);
+      const audioBase64 = encodeWavBase64(pcm16k, 16000);
+      const res = await transcribeAudio?.(audioBase64);
+      if (res?.ok && res.text) {
+        onFinalTranscript?.(res.text);
+      } else {
+        onError?.(res?.error || 'Suara tidak terdengar jelas. Silakan coba lagi.');
+      }
+    } catch (err) {
+      onError?.(err?.message || 'Gagal memproses rekaman suara.');
+    } finally {
+      isStopping = false;
     }
   }
 
-  function startListening() {
-    const SpeechRec =
-      typeof window !== 'undefined'
-        ? window.SpeechRecognition || window.webkitSpeechRecognition
-        : null;
-
-    if (!SpeechRec) {
-      onError?.('Browser/WebView ini belum mendukung pengenalan suara (SpeechRecognition).');
+  async function startListening() {
+    if (!navigator?.mediaDevices?.getUserMedia) {
+      onError?.('Mikrofon tidak tersedia di lingkungan ini.');
       return false;
     }
 
     stopSpeaking();
 
     if (isListening.value) {
-      stopListening();
+      await stopListening({ submit: true });
       return true;
     }
-
-    clearTimers();
-    finalBuffer = '';
-    lastInterim = '';
-    shouldKeepListening = true;
-
-    recognition = new SpeechRec();
-    recognition.lang = 'id-ID';
-    recognition.interimResults = true;
-    recognition.continuous = true;
-    recognition.maxAlternatives = 1;
-
-    const resetInitialGrace = () => {
-      if (initialGraceTimer) clearTimeout(initialGraceTimer);
-      // Beri waktu tunggu 8 detik agar pengguna sempat mulai berbicara
-      initialGraceTimer = window.setTimeout(() => {
-        if (!finalBuffer && !lastInterim) {
-          stopListening();
-        }
-      }, 8000);
-    };
-
-    const scheduleSilenceSubmit = () => {
-      if (initialGraceTimer) {
-        clearTimeout(initialGraceTimer);
-        initialGraceTimer = 0;
-      }
-      if (silenceTimer) clearTimeout(silenceTimer);
-      // Tunggu 2.2 detik jeda diam setelah kata terakhir sebelum mengirim perintah
-      silenceTimer = window.setTimeout(() => {
-        stopListening();
-      }, 2200);
-    };
-
-    recognition.onstart = () => {
-      isListening.value = true;
-      if (!finalBuffer && !lastInterim && !initialGraceTimer) {
-        resetInitialGrace();
-      }
-    };
-
-    recognition.onresult = (event) => {
-      let interim = '';
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
-        const res = event.results[i];
-        const transcript = res[0]?.transcript || '';
-        if (res.isFinal) {
-          finalBuffer = `${finalBuffer} ${transcript}`.trim();
-        } else {
-          interim = `${interim} ${transcript}`.trim();
-        }
-      }
-      lastInterim = interim;
-      const combined = [finalBuffer, interim].filter(Boolean).join(' ').trim();
-      if (combined) {
-        onTranscript?.(combined);
-        scheduleSilenceSubmit();
-      }
-    };
-
-    recognition.onerror = (event) => {
-      const errCode = event?.error || 'unknown';
-      if (errCode === 'no-speech' && shouldKeepListening) {
-        return;
-      }
-      if (errCode === 'aborted') {
-        shouldKeepListening = false;
-        clearTimers();
-        isListening.value = false;
-        return;
-      }
-      shouldKeepListening = false;
-      clearTimers();
-      isListening.value = false;
-      if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
-        onError?.('Izin mikrofon ditolak. Aktifkan akses mikrofon untuk menggunakan fitur suara.');
-      } else {
-        onError?.(`Gagal mengenali suara (${errCode}).`);
-      }
-    };
-
-    recognition.onend = () => {
-      if (shouldKeepListening) {
-        // Browser mengakhiri sesi terlalu cepat (misal sebelum user sempat bicara); lanjutkan otomatis
-        window.setTimeout(() => {
-          if (!shouldKeepListening || !recognition) return;
-          try {
-            recognition.start();
-          } catch {
-            shouldKeepListening = false;
-            clearTimers();
-            isListening.value = false;
-          }
-        }, 80);
-        return;
-      }
-
-      clearTimers();
-      isListening.value = false;
-      const committed = [finalBuffer, lastInterim].filter(Boolean).join(' ').trim();
-      finalBuffer = '';
-      lastInterim = '';
-      if (committed) {
-        onFinalTranscript?.(committed);
-      }
-    };
 
     try {
-      recognition.start();
-      return true;
+      mediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
     } catch {
-      shouldKeepListening = false;
-      clearTimers();
-      isListening.value = false;
-      onError?.('Tidak dapat memulai perekaman suara.');
+      onError?.('Izin mikrofon ditolak atau tidak ditemukan. Aktifkan akses mikrofon untuk fitur suara.');
       return false;
     }
+
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) {
+      cleanupAudioGraph();
+      onError?.('AudioContext tidak didukung di browser/WebView ini.');
+      return false;
+    }
+
+    recordedChunks = [];
+    hasDetectedSpeech = false;
+    isStopping = false;
+
+    audioContext = new AudioCtx();
+    if (audioContext.state === 'suspended') {
+      await audioContext.resume().catch(() => {});
+    }
+
+    sourceNode = audioContext.createMediaStreamSource(mediaStream);
+    processorNode = audioContext.createScriptProcessor(4096, 1, 1);
+    silentGain = audioContext.createGain();
+    silentGain.gain.value = 0;
+
+    isListening.value = true;
+    onStatus?.('Mendengarkan suara...');
+
+    // Waktu tunggu awal 10 detik agar pengguna sempat mulai berbicara
+    initialGraceTimer = window.setTimeout(() => {
+      if (isListening.value && !hasDetectedSpeech) {
+        stopListening({ submit: true });
+      }
+    }, 10000);
+
+    processorNode.onaudioprocess = (event) => {
+      if (!isListening.value) return;
+      const input = event.inputBuffer.getChannelData(0);
+      recordedChunks.push(new Float32Array(input));
+
+      let sumSq = 0;
+      for (let i = 0; i < input.length; i += 1) {
+        sumSq += input[i] * input[i];
+      }
+      const rms = Math.sqrt(sumSq / input.length);
+
+      if (rms > 0.012) {
+        hasDetectedSpeech = true;
+        if (initialGraceTimer) {
+          clearTimeout(initialGraceTimer);
+          initialGraceTimer = 0;
+        }
+        if (silenceTimer) {
+          clearTimeout(silenceTimer);
+        }
+        // Tunggu 2 detik diam setelah kalimat selesai sebelum mengirim
+        silenceTimer = window.setTimeout(() => {
+          if (isListening.value) {
+            stopListening({ submit: true });
+          }
+        }, 2000);
+      }
+    };
+
+    sourceNode.connect(processorNode);
+    processorNode.connect(silentGain);
+    silentGain.connect(audioContext.destination);
+    return true;
   }
 
   function toggleVoice() {
@@ -248,14 +349,18 @@ export function useVoiceAssistant({ onTranscript, onFinalTranscript, onError } =
       return;
     }
     if (isListening.value) {
-      stopListening();
+      stopListening({ submit: true });
     } else {
       startListening();
     }
   }
 
   onBeforeUnmount(() => {
-    stopListening();
+    if (isListening.value) {
+      stopListening({ submit: false });
+    } else {
+      cleanupAudioGraph();
+    }
     stopSpeaking();
   });
 

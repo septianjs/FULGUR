@@ -92,5 +92,10 @@ export function createApiClient(getBaseUrl) {
         method: 'POST',
         body: JSON.stringify({}),
       }),
+    transcribeVoice: (audioBase64, language = 'id-ID') =>
+      requestJson('/api/voice/transcribe', {
+        method: 'POST',
+        body: JSON.stringify({ audio_base64: audioBase64, language }),
+      }),
   };
 }

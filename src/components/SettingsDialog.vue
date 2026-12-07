@@ -61,66 +61,34 @@
         </div>
       </fieldset>
 
-      <!-- 2. AI Engine Mode -->
+      <!-- 2. AI Engine (Sudah Diatur Otomatis ke NVIDIA Nemotron) -->
       <fieldset class="settings-fieldset">
-        <legend>AI Tool Calling (Fleksibel Lokal / API)</legend>
-        <div class="radio-group" role="radiogroup" aria-label="Pilih mode penyedia AI">
-          <label class="radio-option">
-            <input v-model="draft.ai.provider" type="radio" name="ai_provider" value="auto" />
-            <span>Otomatis</span>
-          </label>
-          <label class="radio-option">
-            <input v-model="draft.ai.provider" type="radio" name="ai_provider" value="ollama" />
-            <span>Ollama Lokal</span>
-          </label>
-          <label class="radio-option">
-            <input v-model="draft.ai.provider" type="radio" name="ai_provider" value="openai_compatible" />
-            <span>OpenAI / NVIDIA / Groq API</span>
-          </label>
+        <legend>Engine AI (Otomatis)</legend>
+        <p style="margin: 0 0 10px; font-size: 11.5px; color: #cbd5e1;">
+          Model sudah diatur otomatis ke <strong>NVIDIA Nemotron 3.5 Lightning</strong> (<code>nvidia/nemotron-3.5-lightning-30b-a3b</code>). Anda tidak perlu memilih provider atau model lagi.
+        </p>
+
+        <div class="form-field">
+          <label for="api-key-input">API Key NVIDIA (Opsional jika sudah tersimpan)</label>
+          <div style="display: flex; gap: 6px;">
+            <input
+              id="api-key-input"
+              v-model="draft.ai.api_key"
+              :type="showApiKey ? 'text' : 'password'"
+              class="form-input"
+              autocomplete="off"
+              placeholder="Sudah dikonfigurasi / isi jika ingin mengganti"
+            />
+            <button
+              type="button"
+              class="btn-cancel-subtle"
+              :aria-pressed="showApiKey ? 'true' : 'false'"
+              @click="showApiKey = !showApiKey"
+            >
+              {{ showApiKey ? 'Sembunyi' : 'Lihat' }}
+            </button>
+          </div>
         </div>
-
-        <template v-if="draft.ai.provider !== 'openai_compatible'">
-          <div class="form-field">
-            <label for="ollama-url">URL Ollama Lokal</label>
-            <input id="ollama-url" v-model="draft.ai.ollama_url" type="url" class="form-input" />
-          </div>
-          <div class="form-field">
-            <label for="ollama-model">Model Ollama</label>
-            <input id="ollama-model" v-model="draft.ai.ollama_model" type="text" class="form-input" />
-          </div>
-        </template>
-
-        <template v-if="draft.ai.provider !== 'ollama'">
-          <div class="form-field">
-            <label for="api-base-url">Base URL API (OpenAI-compatible)</label>
-            <input id="api-base-url" v-model="draft.ai.api_base_url" type="url" class="form-input" />
-          </div>
-          <div class="form-field">
-            <label for="api-model">Nama Model API</label>
-            <input id="api-model" v-model="draft.ai.api_model" type="text" class="form-input" />
-          </div>
-          <div class="form-field">
-            <label for="api-key-input">API Key</label>
-            <div style="display: flex; gap: 6px;">
-              <input
-                id="api-key-input"
-                v-model="draft.ai.api_key"
-                :type="showApiKey ? 'text' : 'password'"
-                class="form-input"
-                autocomplete="off"
-                placeholder="Kosongkan jika memakai Ollama / parser lokal"
-              />
-              <button
-                type="button"
-                class="btn-cancel-subtle"
-                :aria-pressed="showApiKey ? 'true' : 'false'"
-                @click="showApiKey = !showApiKey"
-              >
-                {{ showApiKey ? 'Sembunyi' : 'Lihat' }}
-              </button>
-            </div>
-          </div>
-        </template>
       </fieldset>
 
       <!-- 3. Integrasi Pengiriman (Konfirmasi di Chat) -->
@@ -168,7 +136,7 @@ const draft = reactive({
   access_mode: 'full',
   allowed_folders: [],
   ai: {
-    provider: 'auto',
+    provider: 'openai_compatible',
     ollama_url: 'http://127.0.0.1:11434',
     ollama_model: 'llama3.1',
     api_base_url: 'https://integrate.api.nvidia.com/v1',

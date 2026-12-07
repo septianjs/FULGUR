@@ -162,7 +162,61 @@ class FulgurRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, {"ok": True, "folder": picked})
             return
 
+        if path == "/api/voice/transcribe":
+            audio_b64 = str(body.get("audio_base64") or "").strip()
+            language = str(body.get("language") or "id-ID").strip() or "id-ID"
+            if not audio_b64:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"ok": False, "error": "Data audio kosong."},
+                )
+                return
+            res = _transcribe_wav_base64(audio_b64, language=language)
+            status = HTTPStatus.OK if res.get("ok") or res.get("no_speech") else HTTPStatus.BAD_GATEWAY
+            self._send_json(status, res)
+            return
+
         self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Endpoint tidak ditemukan."})
+
+
+def _transcribe_wav_base64(audio_b64: str, *, language: str = "id-ID") -> dict[str, Any]:
+    import base64
+    import io
+
+    try:
+        raw_bytes = base64.b64decode(audio_b64)
+    except Exception:
+        return {"ok": False, "no_speech": True, "error": "Format audio base64 tidak valid."}
+
+    if len(raw_bytes) < 100:
+        return {"ok": False, "no_speech": True, "error": "Rekaman suara terlalu singkat."}
+
+    try:
+        import speech_recognition as sr  # type: ignore[import-untyped]
+    except ImportError:
+        return {
+            "ok": False,
+            "error": "Paket SpeechRecognition belum terpasang di Python sidecar.",
+        }
+
+    recognizer = sr.Recognizer()
+    try:
+        with sr.AudioFile(io.BytesIO(raw_bytes)) as source:
+            audio_data = recognizer.record(source)
+        text = recognizer.recognize_google(audio_data, language=language)
+        cleaned = str(text or "").strip()
+        if not cleaned:
+            return {"ok": False, "no_speech": True, "error": "Suara tidak terdengar jelas."}
+        return {"ok": True, "text": cleaned}
+    except sr.UnknownValueError:
+        return {"ok": False, "no_speech": True, "error": "Suara tidak terdengar jelas. Silakan coba lagi."}
+    except sr.RequestError as exc:
+        return {
+            "ok": False,
+            "error": f"Gagal menghubungi layanan transkripsi suara: {exc}",
+        }
+    except Exception as exc:
+        return {"ok": False, "error": f"Gagal memproses audio: {exc}"}
 
 
 def _pick_folder_native() -> str | None:
