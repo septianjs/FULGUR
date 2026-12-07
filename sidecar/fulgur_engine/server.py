@@ -176,6 +176,17 @@ class FulgurRequestHandler(BaseHTTPRequestHandler):
             self._send_json(status, res)
             return
 
+        if path == "/api/voice/speak":
+            text = str(body.get("text") or "").strip()
+            voice = str(body.get("voice") or "id-ID-GadisNeural").strip() or "id-ID-GadisNeural"
+            if not text:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Teks kosong."})
+                return
+            res = _synthesize_speech_base64(text, voice=voice)
+            status = HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_GATEWAY
+            self._send_json(status, res)
+            return
+
         self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Endpoint tidak ditemukan."})
 
 
@@ -217,6 +228,43 @@ def _transcribe_wav_base64(audio_b64: str, *, language: str = "id-ID") -> dict[s
         }
     except Exception as exc:
         return {"ok": False, "error": f"Gagal memproses audio: {exc}"}
+
+
+def _synthesize_speech_base64(text: str, *, voice: str = "id-ID-GadisNeural") -> dict[str, Any]:
+    import asyncio
+    import base64
+    import re
+
+    cleaned = re.sub(r"```[\s\S]*?```", " ", text)
+    cleaned = re.sub(r"`([^`]+)`", r"\1", cleaned)
+    cleaned = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", cleaned)
+    cleaned = re.sub(r"[*_~#>]+", " ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if not cleaned:
+        return {"ok": False, "error": "Teks kosong setelah dibersihkan."}
+
+    try:
+        import edge_tts  # type: ignore[import-untyped]
+
+        async def _run_tts() -> bytes:
+            communicate = edge_tts.Communicate(cleaned, voice)
+            chunks: list[bytes] = []
+            async for item in communicate.stream():
+                if item.get("type") == "audio" and item.get("data"):
+                    chunks.append(item["data"])
+            return b"".join(chunks)
+
+        audio_bytes = asyncio.run(_run_tts())
+        if audio_bytes:
+            return {
+                "ok": True,
+                "audio_base64": base64.b64encode(audio_bytes).decode("ascii"),
+                "mime_type": "audio/mpeg",
+            }
+    except Exception:
+        pass
+
+    return {"ok": False, "error": "Gagal menghasilkan audio balasan."}
 
 
 def _pick_folder_native() -> str | None:

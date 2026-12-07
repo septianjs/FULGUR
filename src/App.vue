@@ -120,6 +120,9 @@ const {
   transcribeAudio(audioBase64) {
     return apiClient.transcribeVoice(audioBase64, 'id-ID');
   },
+  synthesizeAudio(text) {
+    return apiClient.speakVoice(text);
+  },
   onStatus(msg) {
     announce(msg);
   },

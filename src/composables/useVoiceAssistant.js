@@ -93,6 +93,7 @@ function encodeWavBase64(samples, sampleRate = 16000) {
 
 export function useVoiceAssistant({
   transcribeAudio,
+  synthesizeAudio,
   onFinalTranscript,
   onError,
   onStatus,
@@ -113,6 +114,8 @@ export function useVoiceAssistant({
   let initialGraceTimer = 0;
   let silenceTimer = 0;
   let isStopping = false;
+  let activeAudio = null;
+  let speakSeq = 0;
 
   function clearTimers() {
     if (initialGraceTimer) {
@@ -166,24 +169,33 @@ export function useVoiceAssistant({
   }
 
   function stopSpeaking() {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-    } catch {
-      // Abaikan kegagalan cancel TTS
+    speakSeq += 1;
+    if (activeAudio) {
+      try {
+        activeAudio.pause();
+        activeAudio.src = '';
+      } catch {
+        // ignore
+      }
+      activeAudio = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Abaikan kegagalan cancel TTS
+      }
     }
     isSpeaking.value = false;
   }
 
-  function speak(text) {
+  function speakWithBrowserSynthesis(cleaned) {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
-    const cleaned = cleanTextForSpeech(text);
-    if (!cleaned) return false;
-
-    stopSpeaking();
-
     try {
       const synth = window.speechSynthesis;
+      if (synth.paused) {
+        synth.resume();
+      }
       const utterance = new SpeechSynthesisUtterance(cleaned);
       utterance.lang = 'id-ID';
       utterance.rate = 1.02;
@@ -210,6 +222,43 @@ export function useVoiceAssistant({
       isSpeaking.value = false;
       return false;
     }
+  }
+
+  async function speak(text) {
+    const cleaned = cleanTextForSpeech(text);
+    if (!cleaned) return false;
+
+    stopSpeaking();
+    const mySeq = speakSeq;
+
+    if (synthesizeAudio) {
+      try {
+        isSpeaking.value = true;
+        const res = await synthesizeAudio(cleaned);
+        if (mySeq !== speakSeq) return false;
+        if (res?.ok && res.audio_base64) {
+          const mime = res.mime_type || 'audio/mpeg';
+          const audio = new Audio(`data:${mime};base64,${res.audio_base64}`);
+          activeAudio = audio;
+          audio.onended = () => {
+            if (activeAudio === audio) activeAudio = null;
+            isSpeaking.value = false;
+          };
+          audio.onerror = () => {
+            if (activeAudio === audio) activeAudio = null;
+            isSpeaking.value = false;
+          };
+          await audio.play();
+          return true;
+        }
+      } catch {
+        if (mySeq !== speakSeq) return false;
+        activeAudio = null;
+        isSpeaking.value = false;
+      }
+    }
+
+    return speakWithBrowserSynthesis(cleaned);
   }
 
   async function stopListening({ submit = true } = {}) {

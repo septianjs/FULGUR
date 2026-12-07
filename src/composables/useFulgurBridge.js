@@ -97,5 +97,10 @@ export function createApiClient(getBaseUrl) {
         method: 'POST',
         body: JSON.stringify({ audio_base64: audioBase64, language }),
       }),
+    speakVoice: (text, voice = 'id-ID-GadisNeural') =>
+      requestJson('/api/voice/speak', {
+        method: 'POST',
+        body: JSON.stringify({ text, voice }),
+      }),
   };
 }

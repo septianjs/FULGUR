@@ -259,6 +259,8 @@ def get_default_user_folders() -> list[str]:
 
 def _load_project_model_override() -> dict[str, Any]:
     """Baca override model opsional dari file fulgur.model.json di root proyek."""
+    if os.environ.get("FULGUR_CONFIG_PATH"):
+        return {}
     project_file = Path(__file__).resolve().parents[2] / "fulgur.model.json"
     if not project_file.exists():
         return {}

@@ -266,6 +266,39 @@ class TestFulgurSecurityAndTools(unittest.TestCase):
 
         self.assertFalse(hasattr(dispatch_module, "_send_via_gmail"))
 
+    def test_copy_and_move_file_between_folders_with_safety_guards(self) -> None:
+        from fulgur_engine.tools.transfer_file import copy_file, move_file
+
+        src = self.allowed_dir / "catatan.txt"
+        dest_copy = self.allowed_dir / "arsip_salin"
+        dest_copy.mkdir(exist_ok=True)
+        dest_move = self.allowed_dir / "arsip_pindah"
+        dest_move.mkdir(exist_ok=True)
+
+        # Copy bersifat non-destruktif & otomatis membuat salinan baru jika sudah ada
+        c1 = copy_file(self.allowed, source_path=str(src), destination_folder=str(dest_copy))
+        self.assertTrue(c1["ok"])
+        self.assertTrue(src.exists())
+        self.assertTrue(Path(c1["target_path"]).exists())
+
+        c2 = copy_file(self.allowed, source_path=str(src), destination_folder=str(dest_copy))
+        self.assertTrue(c2["ok"])
+        self.assertEqual(c2["target_name"], "catatan (1).txt")
+
+        # Move memindahkan berkas ke folder tujuan dan menolak overwrite jika nama sama sudah ada
+        copied_file = Path(c1["target_path"])
+        m1 = move_file(self.allowed, source_path=str(copied_file), destination_folder=str(dest_move))
+        self.assertTrue(m1["ok"])
+        self.assertFalse(copied_file.exists())
+        self.assertTrue(Path(m1["new_path"]).exists())
+
+        with self.assertRaises(SecurityViolationError):
+            move_file(self.allowed, source_path=str(src), destination_folder=str(dest_move))
+
+        # Ditolak menyalin ke folder di luar allowed_folders / direktori sistem
+        with self.assertRaises(SecurityViolationError):
+            copy_file(self.allowed, source_path=str(src), destination_folder=str(self.outside_dir))
+
 
 if __name__ == "__main__":
     unittest.main()

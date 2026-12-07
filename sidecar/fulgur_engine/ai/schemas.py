@@ -97,6 +97,54 @@ FULGUR_TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "copy_file",
+            "description": (
+                "Menyalin berkas ke folder lain atau drive lokal lain (mis. Desktop, Documents, Drive D, atau path folder) "
+                "secara non-destruktif tanpa mengubah berkas asli."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "source_path": {
+                        "type": "string",
+                        "description": "Path lengkap berkas sumber (harus hasil dari search_files atau diberikan eksplisit).",
+                    },
+                    "destination_folder": {
+                        "type": "string",
+                        "description": "Nama/alias folder tujuan ('Desktop', 'Downloads', 'Documents', 'Drive D') atau path folder lengkap (mis. 'D:\\Arsip').",
+                    },
+                },
+                "required": ["source_path", "destination_folder"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "move_file",
+            "description": (
+                "Memindahkan berkas ke folder lain atau drive lokal lain (mis. Desktop, Documents, Drive D, atau path folder) "
+                "tanpa menimpa berkas yang sudah ada."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "source_path": {
+                        "type": "string",
+                        "description": "Path lengkap berkas sumber (harus hasil dari search_files atau diberikan eksplisit).",
+                    },
+                    "destination_folder": {
+                        "type": "string",
+                        "description": "Nama/alias folder tujuan ('Desktop', 'Downloads', 'Documents', 'Drive D') atau path folder lengkap (mis. 'D:\\Arsip').",
+                    },
+                },
+                "required": ["source_path", "destination_folder"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "prepare_dispatch",
             "description": (
                 "Menyiapkan draf pengiriman berkas ke WhatsApp Desktop dengan kartu konfirmasi Human-in-the-Loop. "

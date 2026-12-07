@@ -15,6 +15,7 @@ from ..tools.convert_file import convert_file
 from ..tools.dispatch import ApprovalStore, prepare_dispatch
 from ..tools.rename_file import rename_file
 from ..tools.search_files import search_files
+from ..tools.transfer_file import copy_file, move_file
 from .schemas import FULGUR_TOOLS
 
 
@@ -23,7 +24,7 @@ SYSTEM_PROMPT = """Kamu adalah Fulgur, asisten desktop lokal Windows untuk menge
 PRINSIP KEAMANAN WAJIB:
 1. Anti-Delete: Kamu TIDAK BISA dan DILARANG menghapus berkas atau folder apa pun. Jika pengguna meminta menghapus file, tolak dengan sopan dan jelaskan prinsip keamanan Anti-Delete.
 2. No-Content-Edit: Kamu TIDAK BISA mengubah isi teks di dalam dokumen. Konversi format selalu bersifat non-destruktif (membuat file baru berdampingan).
-3. Selalu gunakan `search_files` terlebih dahulu jika pengguna menyebut nama berkas (misalnya "laporan pkl") sebelum memanggil `rename_file`, `convert_file`, atau `prepare_dispatch`. Isi parameter `query` dengan kata kunci inti saja (tanpa kata pengisi seperti "file", "berkas", "di laptop"). Kosongkan `folder` jika pengguna mencari di seluruh laptop; jika pencarian pertama tidak menemukan hasil, coba ulangi `search_files` dengan kata kunci yang lebih pendek/umum sebelum menyatakan berkas tidak ditemukan.
+3. Selalu gunakan `search_files` terlebih dahulu jika pengguna menyebut nama berkas (misalnya "laporan pkl") sebelum memanggil `rename_file`, `convert_file`, `copy_file`, `move_file`, atau `prepare_dispatch`. Isi parameter `query` dengan kata kunci inti saja (tanpa kata pengisi seperti "file", "berkas", "di laptop"). Kosongkan `folder` jika pengguna mencari di seluruh laptop; jika pencarian pertama tidak menemukan hasil, coba ulangi `search_files` dengan kata kunci yang lebih pendek/umum sebelum menyatakan berkas tidak ditemukan.
 4. Jangan pernah mengarang path berkas. Gunakan path persis yang dikembalikan oleh `search_files` atau diberikan pengguna.
 5. Untuk mengirim berkas, panggil `prepare_dispatch` untuk memunculkan kartu persetujuan pengguna di chat (Human-in-the-Loop). Pengiriman hanya didukung lewat WhatsApp Desktop; jika pengguna meminta email/Gmail, tolak dengan sopan dan tawarkan WhatsApp. Pengiriman nyata hanya terjadi setelah pengguna menyetujui di antarmuka.
 6. Jawab ringkas, jelas, dan ramah dalam Bahasa Indonesia (atau ikuti bahasa pengguna).
@@ -152,6 +153,18 @@ class FulgurAgent:
                     effective_allowed,
                     source_path=str(arguments.get("source_path") or ""),
                     target_format=str(arguments.get("target_format") or ""),
+                )
+            if name == "copy_file":
+                return copy_file(
+                    effective_allowed,
+                    source_path=str(arguments.get("source_path") or ""),
+                    destination_folder=str(arguments.get("destination_folder") or ""),
+                )
+            if name == "move_file":
+                return move_file(
+                    effective_allowed,
+                    source_path=str(arguments.get("source_path") or ""),
+                    destination_folder=str(arguments.get("destination_folder") or ""),
                 )
             if name == "prepare_dispatch":
                 return prepare_dispatch(
@@ -566,6 +579,76 @@ class FulgurAgent:
                 "pending_approvals": [],
                 "ai_mode": "local_fallback",
             }
+
+        # 2b. Deteksi SALIN / PINDAH: "salin/copy/pindahkan [file] X ke <folder/drive>"
+        transfer_match = re.search(
+            r"(salin|copy|duplikat|pindah|pindahkan|move)\s+(?:berkas|file|dokumen|gambar|foto)?\s*"
+            r"(?:\"([^\"]+)\"|'([^']+)'|(.+?))\s+(?:ke|to|menuju)\s+"
+            r"(?:(?:dalam\s+)?(?:folder|direktori)\s+)?(?:\"([^\"]+)\"|'([^']+)'|(.+?))\s*[!?.]*$",
+            cleaned_text,
+            re.IGNORECASE,
+        )
+        if transfer_match:
+            verb = transfer_match.group(1).lower()
+            is_move = verb in ("pindah", "pindahkan", "move")
+            target_hint = (
+                transfer_match.group(2)
+                or transfer_match.group(3)
+                or transfer_match.group(4)
+                or ""
+            ).strip()
+            dest_hint = (
+                transfer_match.group(5)
+                or transfer_match.group(6)
+                or transfer_match.group(7)
+                or ""
+            ).strip()
+            # Hindari bentrok dengan "kirim ke whatsapp"
+            if dest_hint.lower() not in ("whatsapp", "wa", "gmail", "email"):
+                search_res = self._search_with_candidates(
+                    {"query": target_hint, "limit": 10, "filename_only": True},
+                    folder_candidates,
+                    cfg,
+                )
+                matches = search_res.get("results", [])
+                if not search_res.get("ok") or not matches:
+                    return {
+                        "ok": True,
+                        "reply": search_res.get("error") or f"Berkas '{target_hint}' tidak ditemukan.",
+                        "tool_results": [{"tool": "search_files", "result": search_res}],
+                        "pending_approvals": [],
+                        "ai_mode": "local_fallback",
+                    }
+                if len(matches) > 1:
+                    return {
+                        "ok": True,
+                        "reply": f"Ditemukan {len(matches)} berkas untuk '{target_hint}'. Perjelas nama berkasnya.",
+                        "tool_results": [{"tool": "search_files", "result": search_res}],
+                        "pending_approvals": [],
+                        "ai_mode": "local_fallback",
+                    }
+                tool_name = "move_file" if is_move else "copy_file"
+                res = self._execute_tool(
+                    tool_name,
+                    {"source_path": matches[0]["path"], "destination_folder": dest_hint},
+                    cfg,
+                )
+                tool_results.append({"tool": tool_name, "result": res})
+                if res.get("ok"):
+                    reply = (
+                        f"Berhasil memindahkan `{res['old_name']}` ke `{res['destination_dir']}`."
+                        if is_move
+                        else f"Berhasil menyalin `{res['source_name']}` ke `{res['target_path']}` (berkas asli tetap ada)."
+                    )
+                else:
+                    reply = res.get("error", f"Gagal {'memindahkan' if is_move else 'menyalin'} berkas.")
+                return {
+                    "ok": True,
+                    "reply": reply,
+                    "tool_results": tool_results,
+                    "pending_approvals": [],
+                    "ai_mode": "local_fallback",
+                }
 
         # 3. Deteksi DISPATCH: "kirim [file] X ke <whatsapp|wa|nomor>" (email/Gmail tidak didukung)
         dispatch_match = re.search(
