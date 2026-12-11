@@ -247,7 +247,9 @@ def _synthesize_speech_base64(text: str, *, voice: str = "id-ID-GadisNeural") ->
         import edge_tts  # type: ignore[import-untyped]
 
         async def _run_tts() -> bytes:
-            communicate = edge_tts.Communicate(cleaned, voice)
+            # Tempo sedikit lebih pelan memberi jeda yang terasa lebih wajar
+            # untuk jawaban percakapan, tanpa mengubah karakter suara neural.
+            communicate = edge_tts.Communicate(cleaned, voice, rate="+0%", pitch="+0Hz")
             chunks: list[bytes] = []
             async for item in communicate.stream():
                 if item.get("type") == "audio" and item.get("data"):

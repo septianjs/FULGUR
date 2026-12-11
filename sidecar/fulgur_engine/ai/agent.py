@@ -27,8 +27,39 @@ PRINSIP KEAMANAN WAJIB:
 3. Selalu gunakan `search_files` terlebih dahulu jika pengguna menyebut nama berkas (misalnya "laporan pkl") sebelum memanggil `rename_file`, `convert_file`, `copy_file`, `move_file`, atau `prepare_dispatch`. Isi parameter `query` dengan kata kunci inti saja (tanpa kata pengisi seperti "file", "berkas", "di laptop"). Kosongkan `folder` jika pengguna mencari di seluruh laptop; jika pencarian pertama tidak menemukan hasil, coba ulangi `search_files` dengan kata kunci yang lebih pendek/umum sebelum menyatakan berkas tidak ditemukan.
 4. Jangan pernah mengarang path berkas. Gunakan path persis yang dikembalikan oleh `search_files` atau diberikan pengguna.
 5. Untuk mengirim berkas, panggil `prepare_dispatch` untuk memunculkan kartu persetujuan pengguna di chat (Human-in-the-Loop). Pengiriman hanya didukung lewat WhatsApp Desktop; jika pengguna meminta email/Gmail, tolak dengan sopan dan tawarkan WhatsApp. Pengiriman nyata hanya terjadi setelah pengguna menyetujui di antarmuka.
-6. Jawab ringkas, jelas, dan ramah dalam Bahasa Indonesia (atau ikuti bahasa pengguna).
+6. Gunakan bahasa yang santai, ramah, dan mudah dipahami. Pilih kata sehari-hari dan hindari bahasa yang terlalu formal atau kaku.
+7. Sampaikan inti jawaban dengan jelas dan langsung. Gunakan kalimat pendek, jangan berputar-putar, dan jelaskan istilah teknis dengan kata sederhana bila perlu.
+8. Jangan memakai simbol sebagai hiasan atau penanda format, seperti tanda bintang ganda untuk menebalkan teks atau dua tanda hubung untuk membuat pemisah. Utamakan paragraf biasa. Jika daftar memang membantu, gunakan nomor, misalnya "1. nilai.pdf", bukan tanda bintang atau tanda hubung. Tulis nama berkas dan alamat folder persis seperti aslinya, termasuk simbol yang memang menjadi bagian dari namanya.
+9. Sesuaikan panjang jawaban dengan pertanyaan. Jangan menambahkan penjelasan yang tidak diperlukan.
 """
+
+
+def _clean_reply(text: str) -> str:
+    """Rapikan format markdown yang tidak diinginkan tanpa mengubah nama berkas."""
+    cleaned_lines: list[str] = []
+    list_number = 0
+    for line in str(text or "").splitlines():
+        stripped = line.strip()
+        if not stripped or re.fullmatch(r"[-*_]{3,}", stripped):
+            if not stripped and cleaned_lines and cleaned_lines[-1] != "":
+                cleaned_lines.append("")
+            continue
+
+        # Ganti penanda daftar markdown dengan nomor agar tetap mudah dibaca.
+        bullet = re.match(r"^\s*(?:[-*+]\s+|•\s+)(.+)$", line)
+        if bullet:
+            list_number += 1
+            line = f"{list_number}. {bullet.group(1).strip()}"
+        else:
+            list_number = 0
+
+        # Hilangkan penanda tebal/miring markdown, tetapi biarkan tanda baca
+        # dan simbol yang memang bagian dari nama berkas atau isi teknis.
+        line = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m.group(1) or m.group(2), line)
+        line = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"\1", line)
+        cleaned_lines.append(line.strip())
+
+    return "\n".join(cleaned_lines).strip()
 
 DELETE_INTENT_RE = re.compile(
     r"\b(hapus|delete|remove|buang|musnahkan|unlink|rm\s+-rf|rmdir)\b",
@@ -296,7 +327,7 @@ class FulgurAgent:
             if not tool_calls:
                 return {
                     "ok": True,
-                    "reply": str(choice_msg.get("content") or "").strip() or "Perintah selesai diproses.",
+                    "reply": _clean_reply(str(choice_msg.get("content") or "")) or "Perintah selesai diproses.",
                     "tool_results": tool_results,
                     "pending_approvals": pending_approvals,
                     "ai_mode": "openai_compatible",
@@ -366,7 +397,7 @@ class FulgurAgent:
             if not tool_calls:
                 return {
                     "ok": True,
-                    "reply": str(msg.get("content") or "").strip() or "Perintah selesai diproses.",
+                    "reply": _clean_reply(str(msg.get("content") or "")) or "Perintah selesai diproses.",
                     "tool_results": tool_results,
                     "pending_approvals": pending_approvals,
                     "ai_mode": "ollama",

@@ -65,11 +65,11 @@
       <fieldset class="settings-fieldset">
         <legend>Engine AI (Otomatis)</legend>
         <p style="margin: 0 0 10px; font-size: 11.5px; color: #cbd5e1;">
-          Model sudah diatur otomatis ke <strong>NVIDIA Nemotron 3.5 Lightning</strong> (<code>nvidia/nemotron-3.5-lightning-30b-a3b</code>). Anda tidak perlu memilih provider atau model lagi.
+          Model sudah diatur otomatis ke <strong>NVIDIA Nemotron 3.5 Lightning</strong>. Untuk memakai AI, masukkan API Key NVIDIA milik Anda. Fulgur mengirim permintaan langsung ke layanan NVIDIA; aplikasi ini tidak memerlukan server hosting sendiri.
         </p>
 
         <div class="form-field">
-          <label for="api-key-input">API Key NVIDIA (Opsional jika sudah tersimpan)</label>
+          <label for="api-key-input">API Key NVIDIA</label>
           <div style="display: flex; gap: 6px;">
             <input
               id="api-key-input"
@@ -77,7 +77,7 @@
               :type="showApiKey ? 'text' : 'password'"
               class="form-input"
               autocomplete="off"
-              placeholder="Sudah dikonfigurasi / isi jika ingin mengganti"
+              placeholder="Masukkan API Key NVIDIA"
             />
             <button
               type="button"

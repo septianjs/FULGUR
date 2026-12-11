@@ -19,7 +19,7 @@
       <path
         v-if="progress > 0"
         :d="glassFillPath"
-        fill="rgba(255, 255, 255, 0.085)"
+        fill="#202226"
         :opacity="progress"
       />
       <!-- Garis tepi kiri & kanan zona notch yang menyambung mulus ke panel kaca -->
@@ -27,21 +27,21 @@
         v-if="progress > 0"
         :d="glassSideStrokesPath"
         fill="none"
-        stroke="rgba(255, 255, 255, 0.22)"
+        stroke="rgba(100, 124, 152, 0.42)"
         stroke-width="1"
         :opacity="progress"
       />
 
       <!-- Bilah abu-abu utama (#d9d9d9) yang membulat di bawah (collapse) / atas (expand) -->
-      <path :d="capBarPath" fill="#d9d9d9" />
+      <path :d="capBarPath" fill="#30343A" />
       <!-- Puncak/lekukan segitiga tengah bilah -->
-      <path :d="capNotchPath" fill="#d9d9d9" />
+      <path :d="capNotchPath" fill="#30343A" />
 
       <!-- Garis kontur tipis di atas (collapse) / di bawah (expand) mengikuti lekukan -->
       <path
         :d="outlineStrokePath"
         fill="none"
-        stroke="rgba(255, 255, 255, 0.42)"
+        stroke="rgba(100, 124, 152, 0.55)"
         stroke-width="1.2"
         stroke-linejoin="miter"
       />

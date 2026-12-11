@@ -10,6 +10,29 @@ function cleanTextForSpeech(raw) {
     .trim();
 }
 
+function summarizeTextForSpeech(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return '';
+
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const listItems = lines
+    .filter((line) => /^(?:\d+[.)]|[-*•])\s+/.test(line))
+    .map((line) => line.replace(/^(?:\d+[.)]|[-*•])\s+/, '').trim());
+
+  if (listItems.length > 2) {
+    const intro = lines.find((line) => !/^(?:\d+[.)]|[-*•])\s+/.test(line));
+    const keyPoints = listItems.slice(0, 2).join('. ');
+    return `${intro ? `${intro} ` : 'Intinya, '}${keyPoints}. Ada ${listItems.length - 2} poin lainnya.`;
+  }
+
+  const sentences = text.match(/[^.!?]+[.!?]*/g)?.map((part) => part.trim()).filter(Boolean) || [text];
+  let summary = sentences.slice(0, 2).join(' ');
+  if (summary.length > 240) {
+    summary = `${summary.slice(0, 237).replace(/\s+\S*$/, '')}...`;
+  }
+  return sentences.length > 2 ? `Intinya, ${summary}` : summary;
+}
+
 function pickIndonesianVoice(synth) {
   const voices = synth.getVoices?.() || [];
   return (
@@ -115,7 +138,63 @@ export function useVoiceAssistant({
   let silenceTimer = 0;
   let isStopping = false;
   let activeAudio = null;
+  let playbackContext = null;
+  let activePlaybackNodes = [];
   let speakSeq = 0;
+
+  function disconnectPlaybackNodes() {
+    for (const node of activePlaybackNodes) {
+      try {
+        node.disconnect();
+      } catch {
+        // Ignore nodes that are already disconnected.
+      }
+    }
+    activePlaybackNodes = [];
+  }
+
+  async function playWithSubtleReverb(audio) {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) {
+      await audio.play();
+      return;
+    }
+
+    try {
+      playbackContext ||= new AudioCtx();
+      if (playbackContext.state === 'suspended') await playbackContext.resume();
+
+      const source = playbackContext.createMediaElementSource(audio);
+      const dry = playbackContext.createGain();
+      const wet = playbackContext.createGain();
+      const reverb = playbackContext.createConvolver();
+      const length = Math.floor(playbackContext.sampleRate * 0.42);
+      const impulse = playbackContext.createBuffer(2, length, playbackContext.sampleRate);
+
+      for (let channel = 0; channel < impulse.numberOfChannels; channel += 1) {
+        const samples = impulse.getChannelData(channel);
+        for (let i = 0; i < length; i += 1) {
+          const fade = Math.pow(1 - i / length, 5);
+          samples[i] = (Math.random() * 2 - 1) * fade;
+        }
+      }
+
+      reverb.buffer = impulse;
+      dry.gain.value = 0.94;
+      wet.gain.value = 0.08;
+      source.connect(dry);
+      dry.connect(playbackContext.destination);
+      source.connect(reverb);
+      reverb.connect(wet);
+      wet.connect(playbackContext.destination);
+      activePlaybackNodes = [source, dry, wet, reverb];
+      await audio.play();
+    } catch {
+      disconnectPlaybackNodes();
+      // Keep the voice usable if the browser cannot apply the effect.
+      await audio.play();
+    }
+  }
 
   function clearTimers() {
     if (initialGraceTimer) {
@@ -178,6 +257,7 @@ export function useVoiceAssistant({
         // ignore
       }
       activeAudio = null;
+      disconnectPlaybackNodes();
     }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
@@ -225,7 +305,7 @@ export function useVoiceAssistant({
   }
 
   async function speak(text) {
-    const cleaned = cleanTextForSpeech(text);
+    const cleaned = cleanTextForSpeech(summarizeTextForSpeech(text));
     if (!cleaned) return false;
 
     stopSpeaking();
@@ -242,13 +322,15 @@ export function useVoiceAssistant({
           activeAudio = audio;
           audio.onended = () => {
             if (activeAudio === audio) activeAudio = null;
+            disconnectPlaybackNodes();
             isSpeaking.value = false;
           };
           audio.onerror = () => {
             if (activeAudio === audio) activeAudio = null;
+            disconnectPlaybackNodes();
             isSpeaking.value = false;
           };
-          await audio.play();
+          await playWithSubtleReverb(audio);
           return true;
         }
       } catch {
@@ -411,6 +493,11 @@ export function useVoiceAssistant({
       cleanupAudioGraph();
     }
     stopSpeaking();
+    if (playbackContext) {
+      const ctx = playbackContext;
+      playbackContext = null;
+      ctx.close().catch(() => {});
+    }
   });
 
   return {

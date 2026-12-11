@@ -298,7 +298,8 @@ fn set_overlay_expanded(window: WebviewWindow, expanded: bool) -> Result<(), Str
     } else {
         COLLAPSED_HEIGHT
     };
-    let target_physical_w = (WIDGET_WIDTH * scale).round() as i32;
+    let target_logical_w = current_size.width as f64 / scale;
+    let target_physical_w = (target_logical_w * scale).round() as i32;
     let target_physical_h = (target_logical_h * scale).round() as i32;
 
     // Jaga tepi bawah jendela tetap terkunci agar kolom perintah menjadi tumpuan diam
@@ -331,9 +332,52 @@ fn set_overlay_expanded(window: WebviewWindow, expanded: bool) -> Result<(), Str
         .set_position(PhysicalPosition::new(current_pos.x, next_y))
         .map_err(|e| e.to_string())?;
     window
-        .set_size(Size::Logical(LogicalSize::new(WIDGET_WIDTH, target_logical_h)))
+        .set_size(Size::Logical(LogicalSize::new(target_logical_w, target_logical_h)))
         .map_err(|e| e.to_string())?;
 
+    Ok(())
+}
+
+#[tauri::command]
+fn resize_overlay(window: WebviewWindow, width: f64, height: f64) -> Result<(), String> {
+    let width = width.clamp(WIDGET_WIDTH, 900.0);
+    let height = height.clamp(COLLAPSED_HEIGHT, 900.0);
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let position = window.outer_position().map_err(|e| e.to_string())?;
+    let size = window.outer_size().map_err(|e| e.to_string())?;
+    let bottom_y = position.y + size.height as i32;
+    let target_width = (width * scale).round() as i32;
+    let target_height = (height * scale).round() as i32;
+    let target_y = (bottom_y - target_height).max(0);
+
+    #[cfg(target_os = "windows")]
+    {
+        const SWP_NOZORDER: u32 = 0x0004;
+        const SWP_NOACTIVATE: u32 = 0x0010;
+        if let Ok(hwnd) = window.hwnd() {
+            let applied = unsafe {
+                SetWindowPos(
+                    hwnd.0,
+                    std::ptr::null_mut(),
+                    position.x,
+                    target_y,
+                    target_width,
+                    target_height,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                )
+            };
+            if applied != 0 {
+                return Ok(());
+            }
+        }
+    }
+
+    window
+        .set_position(PhysicalPosition::new(position.x, target_y))
+        .map_err(|e| e.to_string())?;
+    window
+        .set_size(Size::Logical(LogicalSize::new(width, height)))
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -402,6 +446,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_sidecar_port,
             set_overlay_expanded,
+            resize_overlay,
             paste_whatsapp_files
         ])
         .setup(|app| {

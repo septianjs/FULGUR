@@ -59,6 +59,17 @@
       />
     </main>
 
+    <div
+      v-if="inTauri"
+      class="resize-grip"
+      role="button"
+      aria-label="Tarik untuk mengubah ukuran widget"
+      title="Tarik untuk mengubah ukuran"
+      @pointerdown="startResize"
+      @pointerup="finishResize"
+      @pointercancel="cancelResize"
+    ></div>
+
     <!-- LIVE STATUS ANNOUNCER -->
     <div class="visually-hidden" aria-live="polite" aria-atomic="true">
       {{ statusMessage }}
@@ -84,6 +95,7 @@ const inTauri = isTauriRuntime();
 const widgetRef = ref(null);
 const glassBodyRef = ref(null);
 const pillRef = ref(null);
+let resizeStart = null;
 
 const isExpanded = ref(false);
 const commandInput = ref('');
@@ -108,6 +120,33 @@ function announce(text) {
   nextTick(() => {
     statusMessage.value = text;
   });
+}
+
+function startResize(event) {
+  if (!inTauri || event.button !== 0) return;
+  const rect = document.documentElement.getBoundingClientRect();
+  resizeStart = { x: event.clientX, y: event.clientY, width: rect.width, height: rect.height };
+  event.currentTarget.setPointerCapture(event.pointerId);
+  event.preventDefault();
+}
+
+async function finishResize(event) {
+  if (!resizeStart) return;
+  const start = resizeStart;
+  resizeStart = null;
+  const width = Math.max(432, Math.min(900, start.width + event.clientX - start.x));
+  const height = Math.max(84, Math.min(900, start.height + start.y - event.clientY));
+  if (width === start.width && height === start.height) return;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('resize_overlay', { width, height });
+  } catch (error) {
+    console.error('Gagal mengubah ukuran widget Fulgur:', error);
+  }
+}
+
+function cancelResize() {
+  resizeStart = null;
 }
 
 const {

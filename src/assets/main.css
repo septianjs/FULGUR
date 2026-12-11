@@ -3,15 +3,21 @@
    ========================================================================== */
 
 :root {
-  --fulgur-teal-bubble: #186659;
-  --fulgur-teal-btn: #126b5f;
-  --fulgur-teal-btn-hover: #0f5c51;
-  --fulgur-glass-bg: rgba(255, 255, 255, 0.085);
-  --fulgur-glass-border: rgba(255, 255, 255, 0.22);
-  --fulgur-cap-bg: #d9d9d9;
-  --fulgur-pill-bg: #ffffff;
-  --fulgur-pill-ink: #111111;
-  --fulgur-pill-placeholder: #1e1e1e;
+  --fulgur-primary: #202226;
+  --fulgur-secondary: #30343A;
+  --fulgur-accent: #647C98;
+  --fulgur-input: #E9EDF2;
+  --fulgur-teal-bubble: var(--fulgur-primary);
+  --fulgur-teal-btn: var(--fulgur-secondary);
+  --fulgur-teal-btn-hover: #52677F;
+  --fulgur-glass-bg: var(--fulgur-primary);
+  --fulgur-glass-border: rgba(100, 124, 152, 0.42);
+  --fulgur-cap-bg: var(--fulgur-accent);
+  --fulgur-pill-bg: var(--fulgur-input);
+  --fulgur-pill-ink: #202226;
+  --fulgur-pill-placeholder: #647C98;
+  --fulgur-text: #F1F3F5;
+  --fulgur-shadow: rgba(0, 0, 0, 0.12);
   color-scheme: dark;
 }
 
@@ -54,7 +60,7 @@ select {
 }
 
 :where(button, input, textarea, select, [tabindex]):focus-visible {
-  outline: 2px solid #2dd4bf;
+  outline: 2px solid var(--fulgur-accent);
   outline-offset: 2px;
 }
 
@@ -67,6 +73,29 @@ select {
   width: 100%;
   height: 100%;
   background: transparent;
+}
+
+.resize-grip {
+  position: fixed;
+  right: 1px;
+  bottom: 1px;
+  z-index: 20;
+  width: 18px;
+  height: 18px;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.resize-grip::after {
+  content: '';
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid var(--fulgur-pill-placeholder);
+  border-bottom: 2px solid var(--fulgur-pill-placeholder);
+  opacity: 0.7;
 }
 
 /* ==========================================================================
@@ -258,7 +287,7 @@ select {
   padding: 10px 14px;
   border-radius: 10px;
   background: var(--fulgur-teal-bubble);
-  color: #f0f7f6;
+  color: var(--fulgur-text);
   font-size: 12px;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -317,7 +346,7 @@ select {
   max-width: 92%;
   padding: 10px 12px;
   border-radius: 10px;
-  background: rgba(16, 68, 60, 0.92);
+  background: var(--fulgur-secondary);
   border: 1px solid rgba(255, 255, 255, 0.22);
   color: #f0f7f6;
   font-size: 11.5px;
@@ -342,7 +371,7 @@ select {
 }
 
 .action-detail-accent {
-  color: #99f6e4;
+  color: var(--fulgur-accent);
 }
 
 .action-error-text {
@@ -384,7 +413,7 @@ select {
 .file-result-row {
   padding: 7px 9px;
   border-radius: 8px;
-  background: rgba(10, 42, 37, 0.72);
+  background: rgba(100, 124, 152, 0.3);
   border: 1px solid rgba(255, 255, 255, 0.12);
   min-width: 0;
 }
@@ -416,7 +445,7 @@ select {
 .file-snippet {
   margin: 5px 0 0;
   padding: 4px 7px;
-  border-left: 2px solid #5eead4;
+  border-left: 2px solid var(--fulgur-accent);
   background: rgba(255, 255, 255, 0.08);
   color: #e2e8f0;
   font-size: 11px;
@@ -447,7 +476,7 @@ select {
 }
 
 .approval-card {
-  background: rgba(16, 68, 60, 0.96);
+  background: var(--fulgur-secondary);
 }
 
 .approval-meta-grid {
@@ -528,7 +557,7 @@ select {
   border-radius: 12px;
   background: var(--fulgur-pill-bg);
   color: var(--fulgur-pill-ink);
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 4px 18px var(--fulgur-shadow);
   cursor: grab;
 }
 
@@ -571,16 +600,16 @@ select {
   width: 28px;
   height: 28px;
   padding: 0;
-  border: 1px solid rgba(11, 59, 54, 0.16);
+  border: 1px solid rgba(100, 124, 152, 0.3);
   border-radius: 999px;
-  background: rgba(11, 59, 54, 0.08);
+  background: rgba(100, 124, 152, 0.12);
   color: var(--fulgur-pill-ink);
   cursor: pointer;
   transition: background-color 150ms ease, color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
 }
 
 .pill-mic-btn:hover {
-  background: rgba(11, 59, 54, 0.16);
+  background: rgba(100, 124, 152, 0.22);
 }
 
 .pill-mic-btn:active {
@@ -656,7 +685,7 @@ dialog::backdrop {
   max-height: calc(100dvh - 24px);
   border: 1px solid rgba(255, 255, 255, 0.25);
   border-radius: 14px;
-  background: #0d171d;
+  background: var(--fulgur-primary);
   color: #f1f5f9;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
 }
@@ -678,7 +707,7 @@ dialog::backdrop {
   margin: 0;
   font-size: 14px;
   font-weight: 800;
-  color: #99f6e4;
+  color: var(--fulgur-accent);
 }
 
 .settings-dialog-body {
@@ -702,7 +731,7 @@ dialog::backdrop {
   padding: 0 6px;
   font-size: 11.5px;
   font-weight: 700;
-  color: #5eead4;
+  color: var(--fulgur-accent);
 }
 
 .form-field {
@@ -728,8 +757,8 @@ dialog::backdrop {
   padding: 6px 10px;
   border-radius: 8px;
   border: 1px solid rgba(148, 163, 184, 0.3);
-  background: #081015;
-  color: #f8fafc;
+  background: var(--fulgur-input);
+  color: var(--fulgur-primary);
   font-size: 12px;
 }
 
@@ -765,7 +794,7 @@ dialog::backdrop {
   gap: 8px;
   padding: 6px 10px;
   border-radius: 8px;
-  background: #081015;
+  background: var(--fulgur-secondary);
   border: 1px solid rgba(148, 163, 184, 0.2);
   font-size: 11.5px;
   color: #e2e8f0;

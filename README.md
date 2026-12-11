@@ -45,5 +45,9 @@ Untuk kemasan `.msix`:
 .\msix\package-msix.ps1 -IdentityName "NamaAppAnda" -Publisher "CN=PublisherAnda"
 ```
 
+Nilai `IdentityName` dan `Publisher` harus sama persis dengan identitas aplikasi yang diberikan Partner Center setelah nama aplikasi didaftarkan. Paket saat ini ditujukan untuk x64 dan versi paket ditentukan di `msix/AppxManifest.xml.template`. Lengkapi juga metadata, kebijakan privasi, dan pengujian Windows App Certification Kit sebelum mengirim paket ke Store.
+
+Fulgur tidak membutuhkan server hosting milik pengembang untuk menjalankan aplikasinya. Untuk menggunakan AI NVIDIA, setiap pengguna harus memiliki API Key NVIDIA sendiri, memasukkannya melalui Pengaturan Fulgur, dan terhubung ke internet. Kunci API tidak disertakan di dalam paket aplikasi.
+
 ## Dokumentasi Waterfall
 Lihat folder [`docs/waterfall/`](docs/waterfall/01-analisis-kebutuhan.md) untuk dokumen lengkap Tahap 1 s.d. 5.
